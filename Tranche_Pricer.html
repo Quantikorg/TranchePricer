@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Credit Tranche Impact Pricer</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <style>
+    :root {
+      --accent: #3b82f6;
+    }
+    html, body {
+      height: 100%;
+      margin: 0;
+    }
+    body {
+      font-family: 'Poppins', sans-serif;
+      background-color: #f0f4f8;
+      color: #1a1a1a;
+      display: flex;
+      flex-direction: column;
+      min-height: 100%;
+    }
+    .container {
+      width: 90%;
+      max-width: 900px;
+      background: white;
+      padding: 2rem;
+      border-radius: 20px;
+      box-shadow: 0 6px 20px rgba(0,0,0,0.1);
+      margin: auto;
+      flex: 1 0 auto;
+    }
+    h2 {
+      text-align: center;
+      margin-bottom: 1.5rem;
+      color: #0a2540;
+    }
+    label {
+      font-weight: 600;
+      display: block;
+      margin-top: 1rem;
+    }
+    select, input {
+      width: 100%;
+      box-sizing: border-box;
+      padding: 0.75rem;
+      margin-top: 0.5rem;
+      border: 1px solid #ccc;
+      border-radius: 10px;
+      font-size: 1rem;
+      transition: border 0.2s;
+    }
+    select {
+      background-color: #fff8c4;
+    }
+    select:focus, input:focus {
+      outline: none;
+      border-color: #007aff;
+      box-shadow: 0 0 5px rgba(0,122,255,0.3);
+    }
+    button {
+      width: 100%;
+      margin-top: 1.5rem;
+      background: linear-gradient(90deg,var(--accent),#4f46e5);
+      border: none;
+      padding: 10px 14px;
+      border-radius: 10px;
+      color: white;
+      font-weight: 600;
+      cursor: pointer;
+      font-size: 1.1rem;
+      transition: opacity 0.3s ease;
+      display: inline-block;
+    }
+    button:hover {
+      opacity: 0.9;
+    }
+    canvas {
+      margin-top: 2rem;
+    }
+    table {
+      width: 100%;
+      margin-top: 2rem;
+      border-collapse: collapse;
+    }
+    th, td {
+      border: 1px solid #ccc;
+      padding: 0.5rem;
+      text-align: center;
+    }
+    th {
+      background-color: #f7f7f7;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h2>Credit Tranche Impact Pricer</h2>
+    <label>Tranche Convention:</label>
+    <select id="trancheConvention">
+      <option value="0-3,3-6,6-9,9-12,12-22,22-100">0-3 ; 3-6 ; 6-9 ; 9-12 ; 12-22 ; 22-100</option>
+      <option value="0-3,3-7,7-15,15-100">0-3 ; 3-7 ; 7-15 ; 15-100</option>
+      <option value="0-15,15-25,25-35,35-100">0-15 ; 15-25 ; 25-35 ; 35-100</option>
+      <option value="0-10,10-15,15-25,25-35,35-100">0-10 ; 10-15 ; 15-25 ; 25-35 ; 35-100</option>
+      <option value="0-3,3-6,6-9,9-12,12-22,22-100">0-3 ; 3-6 ; 6-9 ; 9-12 ; 12-22 ; 22-100</option>
+      <option value="0-5,5-8,8-12,12-15,15-100">0-5 ; 5-8 ; 8-12 ; 12-15 ; 15-100</option>
+    </select>
+
+    <label>Number of Portfolio Assets:</label>
+    <input type="number" id="numAssets" value="125">
+
+    <label>Portfolio Notional (USD):</label>
+    <input type="text" id="notional" value="100,000,000" oninput="formatNotional(this)">
+
+    <label>Recovery Rate (%):</label>
+    <input type="number" id="recovery" value="40">
+
+    <label>Number of Defaults:</label>
+    <input type="number" id="defaults" value="0">
+
+    <button onclick="updateChart()">Update Chart</button>
+
+    <canvas id="trancheChart" width="800" height="400"></canvas>
+
+    <table id="trancheTable">
+      <thead>
+        <tr>
+          <th>Tranche</th>
+          <th>Attachment After Event (%)</th>
+          <th>Detachment After Event (%)</th>
+        </tr>
+      </thead>
+      <tbody>
+        <!-- Table rows will be inserted dynamically -->
+      </tbody>
+    </table>
+  </div>
+
+  <footer style="margin:40px auto 20px;max-width:920px;text-align:center;font-size:12px;color:#777;font-style:italic;">
+    © Quantik.org. All rights reserved. This model, including its code and associated intellectual property, is the exclusive property of Quantik.org and may not be copied, distributed, or replicated without prior written consent. Use of this calculator implies acceptance of these terms.
+  </footer>
+
+  <script>
+    function formatNotional(el) {
+      let num = el.value.replace(/,/g, '');
+      if (!isNaN(num) && num !== '') {
+        el.value = Number(num).toLocaleString();
+      } else {
+        el.value = '';
+      }
+    }
+
+    let ctx = document.getElementById('trancheChart').getContext('2d');
+    let chart;
+
+    function updateChart() {
+      const trancheStrs = document.getElementById('trancheConvention').value.split(',');
+      const notionalStr = document.getElementById('notional').value.replace(/,/g, '');
+      const notional = parseFloat(notionalStr);
+      const numAssets = parseInt(document.getElementById('numAssets').value);
+      const recovery = parseFloat(document.getElementById('recovery').value) / 100;
+      const defaults = parseInt(document.getElementById('defaults').value);
+
+      const lossPerDefault = (1 - recovery) * (notional / numAssets);
+      let totalLoss = defaults * lossPerDefault;
+
+      const labels = ['Before Event', 'After Event'];
+      const beforeData = [];
+      const afterData = [];
+      const trancheLabelsBefore = [];
+      const trancheLabelsAfter = [];
+
+      const tableBody = document.querySelector('#trancheTable tbody');
+      tableBody.innerHTML = '';
+
+      trancheStrs.forEach((range, i) => {
+        const [attach, detach] = range.split('-').map(parseFloat);
+        const trancheSize = detach - attach;
+        const trancheNotional = (trancheSize / 100) * notional;
+        beforeData.push(trancheNotional);
+        trancheLabelsBefore.push(`${attach}-${detach}%`);
+
+        let remainingLoss = Math.min(totalLoss, trancheNotional);
+        let adjustedTrancheNotional = trancheNotional - remainingLoss;
+        afterData.push(adjustedTrancheNotional);
+
+        let adjustedAttach = attach;
+        let adjustedDetach = detach;
+        let fullyLost = false;
+
+        if (remainingLoss >= trancheNotional) {
+          fullyLost = true;
+          adjustedAttach = adjustedDetach = attach;
+        } else if (remainingLoss > 0) {
+          adjustedAttach = attach + (remainingLoss / notional * 100);
+        }
+        trancheLabelsAfter.push(`${adjustedAttach.toFixed(2)}-${adjustedDetach.toFixed(2)}%`);
+
+        totalLoss -= remainingLoss;
+
+        const row = document.createElement('tr');
+        row.innerHTML = `<td>${trancheLabelsBefore[i]}</td><td>${fullyLost ? 'Fully Lost' : adjustedAttach.toFixed(2)}</td><td>${fullyLost ? 'Fully Lost' : adjustedDetach.toFixed(2)}</td>`;
+        tableBody.appendChild(row);
+      });
+
+      if (chart) chart.destroy();
+
+      chart = new Chart(ctx, {
+        type: 'bar',
+        data: {
+          labels: labels,
+          datasets: trancheLabelsBefore.map((label, i) => ({
+            label: label,
+            data: [beforeData[i], afterData[i]],
+            backgroundColor: `hsl(${i * 50}, 70%, 60%)`,
+            stack: 'combined'
+          }))
+        },
+        options: {
+          responsive: true,
+          plugins: {
+            title: {
+              display: true,
+              text: 'Tranche Notional Before and After Credit Event'
+            },
+            tooltip: {
+              callbacks: {
+                label: function(ctx) {
+                  return `${ctx.dataset.label}: ${Number(ctx.raw).toLocaleString()}`;
+                }
+              }
+            },
+            legend: {
+              position: 'bottom'
+            }
+          },
+          scales: {
+            x: { stacked: true },
+            y: {
+              stacked: true,
+              title: {
+                display: true,
+                text: 'Notional (USD)'
+              }
+            }
+          }
+        }
+      });
+    }
+
+    updateChart();
+  </script>
+</body>
+</html>
